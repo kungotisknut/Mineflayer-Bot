@@ -8,6 +8,7 @@ import {
   getInventory,
   sendChat,
   isConnected,
+  setAutoReconnect,
 } from "../lib/botManager.js";
 
 const router: IRouter = Router();
@@ -69,6 +70,16 @@ router.get("/bot/players", (_req, res) => {
 
 router.get("/bot/inventory", (_req, res) => {
   res.json({ items: getInventory() });
+});
+
+router.post("/bot/auto-reconnect", (req, res) => {
+  const { enabled } = req.body;
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "enabled (boolean) is required" });
+    return;
+  }
+  setAutoReconnect(enabled);
+  res.json({ success: true, autoReconnect: enabled });
 });
 
 export default router;

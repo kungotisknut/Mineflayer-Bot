@@ -8,7 +8,9 @@ id = "artifacts/mockup-sandbox"
 
 [deployment]
 router = "application"
-deploymentTarget = "autoscale"
+deploymentTarget = "vm"
+run = ["bash", "-c", "node artifacts/api-server/dist/index.cjs & npx serve -s artifacts/mineflayer-dashboard/dist -l $PORT"]
+build = ["bash", "-c", "pnpm --filter @workspace/api-server run build && pnpm --filter @workspace/mineflayer-dashboard run build"]
 
 [deployment.postBuild]
 args = ["pnpm", "store", "prune"]

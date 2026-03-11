@@ -16,14 +16,19 @@ export interface BotStatus {
   food?: number;
   position?: { x: number; y: number; z: number };
   gameMode?: string;
+  autoReconnect?: boolean;
+  reconnectAttempt?: number;
 }
 
 const MAX_LOGS = 500;
+const RECONNECT_DELAYS = [3000, 5000, 10000, 15000, 30000]; // ms, capped at last value
 
 let bot: Bot | null = null;
-let currentHost: string | null = null;
-let currentPort: number | null = null;
-let currentUsername: string | null = null;
+let lastOptions: { host: string; port: number; username: string; version?: string } | null = null;
+let manualDisconnect = false;
+let autoReconnectEnabled = true;
+let reconnectAttempt = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let logs: BotLog[] = [];
 
 function addLog(type: BotLog["type"], message: string, username?: string) {
@@ -43,9 +48,19 @@ export function getLogs(limit = 100): BotLog[] {
 }
 
 export function getStatus(): BotStatus {
-  if (!bot) {
-    return { connected: false };
+  const base: BotStatus = {
+    connected: false,
+    autoReconnect: autoReconnectEnabled,
+    reconnectAttempt,
+  };
+
+  if (lastOptions) {
+    base.host = lastOptions.host;
+    base.port = lastOptions.port;
+    base.username = lastOptions.username;
   }
+
+  if (!bot) return base;
 
   try {
     const pos = bot.entity?.position;
@@ -57,17 +72,22 @@ export function getStatus(): BotStatus {
     };
 
     return {
+      ...base,
       connected: true,
       username: bot.username,
-      host: currentHost ?? undefined,
-      port: currentPort ?? undefined,
       health: bot.health ?? undefined,
       food: bot.food ?? undefined,
-      position: pos ? { x: Math.round(pos.x * 10) / 10, y: Math.round(pos.y * 10) / 10, z: Math.round(pos.z * 10) / 10 } : undefined,
+      position: pos
+        ? {
+            x: Math.round(pos.x * 10) / 10,
+            y: Math.round(pos.y * 10) / 10,
+            z: Math.round(pos.z * 10) / 10,
+          }
+        : undefined,
       gameMode: gameModeMap[bot.game?.gameMode ?? -1] ?? "unknown",
     };
   } catch {
-    return { connected: false };
+    return base;
   }
 }
 
@@ -100,31 +120,56 @@ export function sendChat(message: string): boolean {
   }
 }
 
-export function connectBot(options: {
-  host: string;
-  port?: number;
-  username: string;
-  version?: string;
-}): void {
+export function setAutoReconnect(enabled: boolean): void {
+  autoReconnectEnabled = enabled;
+  if (!enabled && reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    addLog("system", "Auto-reconnect disabled");
+  } else if (enabled) {
+    addLog("system", "Auto-reconnect enabled");
+  }
+}
+
+function scheduleReconnect(): void {
+  if (!autoReconnectEnabled || !lastOptions || manualDisconnect) return;
+
+  const delay = RECONNECT_DELAYS[Math.min(reconnectAttempt, RECONNECT_DELAYS.length - 1)];
+  reconnectAttempt++;
+  addLog("system", `Reconnecting in ${delay / 1000}s... (attempt ${reconnectAttempt})`);
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!autoReconnectEnabled || !lastOptions || manualDisconnect) return;
+    addLog("info", `Attempting reconnect #${reconnectAttempt}...`);
+    spawnBot(lastOptions);
+  }, delay);
+}
+
+function spawnBot(options: { host: string; port: number; username: string; version?: string }): void {
   if (bot) {
-    disconnectBot();
+    try { bot.quit("Reconnecting"); } catch { /* ignore */ }
+    bot = null;
   }
 
-  currentHost = options.host;
-  currentPort = options.port ?? 25565;
-  currentUsername = options.username;
+  addLog("info", `Connecting to ${options.host}:${options.port} as ${options.username}...`);
 
-  addLog("info", `Connecting to ${options.host}:${currentPort} as ${options.username}...`);
-
-  bot = mineflayer.createBot({
-    host: options.host,
-    port: options.port ?? 25565,
-    username: options.username,
-    version: options.version || false,
-    auth: "offline",
-  });
+  try {
+    bot = mineflayer.createBot({
+      host: options.host,
+      port: options.port,
+      username: options.username,
+      version: options.version || false,
+      auth: "offline",
+    });
+  } catch (err: any) {
+    addLog("error", `Failed to create bot: ${err.message}`);
+    scheduleReconnect();
+    return;
+  }
 
   bot.on("login", () => {
+    reconnectAttempt = 0;
     addLog("system", `Logged in as ${bot?.username}`);
   });
 
@@ -134,9 +179,7 @@ export function connectBot(options: {
 
   bot.on("message", (jsonMsg) => {
     const text = jsonMsg.toString();
-    if (text) {
-      addLog("info", text);
-    }
+    if (text) addLog("info", text);
   });
 
   bot.on("error", (err) => {
@@ -146,9 +189,9 @@ export function connectBot(options: {
   bot.on("end", (reason) => {
     addLog("system", `Disconnected: ${reason ?? "unknown reason"}`);
     bot = null;
-    currentHost = null;
-    currentPort = null;
-    currentUsername = null;
+    if (!manualDisconnect) {
+      scheduleReconnect();
+    }
   });
 
   bot.on("kicked", (reason) => {
@@ -174,19 +217,45 @@ export function connectBot(options: {
   });
 }
 
-export function disconnectBot(): void {
-  if (bot) {
-    try {
-      bot.quit("Disconnecting");
-    } catch {
-      // ignore
-    }
-    bot = null;
-    currentHost = null;
-    currentPort = null;
-    currentUsername = null;
-    addLog("system", "Bot disconnected");
+export function connectBot(options: {
+  host: string;
+  port?: number;
+  username: string;
+  version?: string;
+}): void {
+  // Cancel any pending reconnect
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
   }
+
+  manualDisconnect = false;
+  reconnectAttempt = 0;
+
+  lastOptions = {
+    host: options.host,
+    port: options.port ?? 25565,
+    username: options.username,
+    version: options.version,
+  };
+
+  spawnBot(lastOptions);
+}
+
+export function disconnectBot(): void {
+  manualDisconnect = true;
+
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  if (bot) {
+    try { bot.quit("Disconnecting"); } catch { /* ignore */ }
+    bot = null;
+  }
+
+  addLog("system", "Bot disconnected manually");
 }
 
 export function isConnected(): boolean {
