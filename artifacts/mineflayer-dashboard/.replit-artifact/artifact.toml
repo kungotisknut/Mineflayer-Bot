@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Mineflayer Bot Dashboard"
+version = "1.0.0"
+id = "artifacts/mineflayer-dashboard"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+localPort = 19175
+name = "web"
+paths = ["/"]
+
+[services.development]
+run = "pnpm --filter @workspace/mineflayer-dashboard run dev"
+
+[services.env]
+PORT = "19175"
+BASE_PATH = "/"
+
+[services.production]
+build = ["pnpm", "--filter", "@workspace/mineflayer-dashboard", "run", "build"]
+publicDir = "artifacts/mineflayer-dashboard/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"

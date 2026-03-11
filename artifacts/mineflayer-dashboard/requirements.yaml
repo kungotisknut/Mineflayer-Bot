@@ -1,0 +1,17 @@
+packages:
+  "framer-motion": "Animations for panels, transitions, and interactive elements"
+  "react-hook-form": "Form state management for connection and chat inputs"
+  "@hookform/resolvers": "Zod integration for form validation"
+  "date-fns": "Formatting timestamps in the log viewer"
+  "clsx": "Utility for conditionally joining classNames"
+  "tailwind-merge": "Utility for intelligently merging Tailwind classes"
+
+images:
+  - path: "artifacts/mineflayer-dashboard/public/images/bg-noise.png"
+    description: "Subtle dark noise texture for overlay to give a screen/terminal feel"
+    aspect_ratio: "16:9"
+
+notes:
+  - React Query hooks are imported from @workspace/api-client-react
+  - Forms use zod and react-hook-form
+  - Polling is implemented via refetchInterval in TanStack Query based on connection status

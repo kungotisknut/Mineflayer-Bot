@@ -1,15 +1,16 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Mineflayer Bot Control API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: bot
+    description: Mineflayer bot control
 paths:
   /healthz:
     get:
@@ -24,6 +25,127 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /bot/status:
+    get:
+      operationId: getBotStatus
+      tags: [bot]
+      summary: Get bot status
+      description: Returns current bot connection status and info
+      responses:
+        "200":
+          description: Bot status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotStatus"
+  /bot/connect:
+    post:
+      operationId: connectBot
+      tags: [bot]
+      summary: Connect bot to server
+      description: Connect the Mineflayer bot to a Minecraft server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectRequest"
+      responses:
+        "200":
+          description: Connection initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotStatus"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /bot/disconnect:
+    post:
+      operationId: disconnectBot
+      tags: [bot]
+      summary: Disconnect bot
+      description: Disconnect the bot from the current server
+      responses:
+        "200":
+          description: Disconnected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotStatus"
+  /bot/chat:
+    post:
+      operationId: sendBotChat
+      tags: [bot]
+      summary: Send chat message
+      description: Send a chat message from the bot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          description: Bot not connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /bot/logs:
+    get:
+      operationId: getBotLogs
+      tags: [bot]
+      summary: Get bot logs
+      description: Returns recent bot event logs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Bot logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotLogsResponse"
+  /bot/players:
+    get:
+      operationId: getBotPlayers
+      tags: [bot]
+      summary: Get online players
+      description: Returns list of players currently on the server
+      responses:
+        "200":
+          description: Players list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayersResponse"
+  /bot/inventory:
+    get:
+      operationId: getBotInventory
+      tags: [bot]
+      summary: Get bot inventory
+      description: Returns the bot's current inventory
+      responses:
+        "200":
+          description: Inventory
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +155,139 @@ components:
           type: string
       required:
         - status
-
+    BotStatus:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        username:
+          type: string
+        host:
+          type: string
+        port:
+          type: number
+        health:
+          type: number
+        food:
+          type: number
+        position:
+          $ref: "#/components/schemas/Position"
+        gameMode:
+          type: string
+      required:
+        - connected
+    ConnectRequest:
+      type: object
+      properties:
+        host:
+          type: string
+        port:
+          type: number
+        username:
+          type: string
+        version:
+          type: string
+      required:
+        - host
+        - username
+    ChatRequest:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+        - message
+    Position:
+      type: object
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+      required:
+        - x
+        - y
+        - z
+    BotLog:
+      type: object
+      properties:
+        timestamp:
+          type: string
+        type:
+          type: string
+          enum: [chat, system, error, info]
+        message:
+          type: string
+        username:
+          type: string
+      required:
+        - timestamp
+        - type
+        - message
+    BotLogsResponse:
+      type: object
+      properties:
+        logs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BotLog"
+      required:
+        - logs
+    Player:
+      type: object
+      properties:
+        username:
+          type: string
+        ping:
+          type: number
+      required:
+        - username
+    PlayersResponse:
+      type: object
+      properties:
+        players:
+          type: array
+          items:
+            $ref: "#/components/schemas/Player"
+      required:
+        - players
+    InventoryItem:
+      type: object
+      properties:
+        name:
+          type: string
+        count:
+          type: number
+        slot:
+          type: number
+      required:
+        - name
+        - count
+        - slot
+    InventoryResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InventoryItem"
+      required:
+        - items
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required:
+        - success
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
